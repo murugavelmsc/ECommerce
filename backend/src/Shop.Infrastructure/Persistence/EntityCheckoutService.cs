@@ -1362,20 +1362,43 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
         IReadOnlyCollection<OrderItem> items,
         CancellationToken cancellationToken)
     {
-        foreach (var group in items.GroupBy(item => new { item.ProductId, item.ProductVariantId }))
+        var expectedQuantities = items
+            .GroupBy(item => new { item.ProductId, item.ProductVariantId })
+            .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
+        var reservations = await dbContext.StockReservations
+            .Where(reservation => reservation.OrderId == orderId &&
+                                  (reservation.Status == "Reserved" || reservation.Status == "Committed"))
+            .ToListAsync(cancellationToken);
+
+        var reservedQuantities = reservations
+            .GroupBy(reservation => new { reservation.ProductId, reservation.ProductVariantId })
+            .ToDictionary(group => group.Key, group => group.Sum(reservation => reservation.Quantity));
+        if (expectedQuantities.Count != reservedQuantities.Count ||
+            expectedQuantities.Any(entry =>
+                !reservedQuantities.TryGetValue(entry.Key, out var reserved) || reserved != entry.Value))
         {
-            var quantity = group.Sum(item => item.Quantity);
+            throw new InvalidOperationException(
+                "Active stock reservations do not match the quantities eligible for cancellation. Inventory was not changed.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var group in reservations.GroupBy(reservation =>
+                     new { reservation.ProductId, reservation.ProductVariantId }))
+        {
+            var quantity = group.Sum(reservation => reservation.Quantity);
             if (group.Key.ProductVariantId.HasValue)
             {
                 var variantUpdated = await dbContext.ProductVariants
-                    .Where(variant => variant.Id == group.Key.ProductVariantId.Value)
+                    .Where(variant => variant.Id == group.Key.ProductVariantId.Value &&
+                                      variant.StockQuantity <= int.MaxValue - quantity)
                     .ExecuteUpdateAsync(
                         update => update.SetProperty(
                             variant => variant.StockQuantity,
                             variant => variant.StockQuantity + quantity),
                         cancellationToken);
                 var productUpdated = await dbContext.Products
-                    .Where(product => product.Id == group.Key.ProductId)
+                    .Where(product => product.Id == group.Key.ProductId &&
+                                      product.StockQuantity <= int.MaxValue - quantity)
                     .ExecuteUpdateAsync(
                         update => update.SetProperty(
                             product => product.StockQuantity,
@@ -1389,7 +1412,8 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
             else
             {
                 var productUpdated = await dbContext.Products
-                    .Where(product => product.Id == group.Key.ProductId)
+                    .Where(product => product.Id == group.Key.ProductId &&
+                                      product.StockQuantity <= int.MaxValue - quantity)
                     .ExecuteUpdateAsync(
                         update => update.SetProperty(
                             product => product.StockQuantity,
@@ -1410,18 +1434,14 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
                 Type = "ReservationReleased",
                 Reason = "Inventory restored after order cancellation.",
                 ReferenceId = orderId,
-                CreatedAtUtc = DateTimeOffset.UtcNow
+                CreatedAtUtc = now
             });
         }
 
-        var reservations = await dbContext.StockReservations
-            .Where(reservation => reservation.OrderId == orderId &&
-                                  (reservation.Status == "Reserved" || reservation.Status == "Committed"))
-            .ToListAsync(cancellationToken);
         foreach (var reservation in reservations)
         {
             reservation.Status = "Released";
-            reservation.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            reservation.UpdatedAtUtc = now;
         }
     }
 
