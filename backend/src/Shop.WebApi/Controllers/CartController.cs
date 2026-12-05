@@ -1,9 +1,8 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Shop.Application.Abstractions;
+using Shop.WebApi.Security;
 
 namespace Shop.WebApi.Controllers;
 
@@ -12,28 +11,19 @@ namespace Shop.WebApi.Controllers;
 [Route("api/v1/[controller]")]
 public class CartController : ControllerBase
 {
-    private const string GuestCartCookieName = "marketmate-guest-cart";
-    private static readonly TimeSpan GuestCartLifetime = TimeSpan.FromDays(30);
     private readonly ICartService _cartService;
-    private readonly IDataProtector _guestCartProtector;
-    private readonly IWebHostEnvironment _environment;
-    private readonly HashSet<string> _trustedOrigins;
+    private readonly GuestCartIdentity _guestCartIdentity;
 
-    public CartController(ICartService cartService, IDataProtectionProvider dataProtectionProvider, IWebHostEnvironment environment, IConfiguration configuration)
+    public CartController(ICartService cartService, GuestCartIdentity guestCartIdentity)
     {
         _cartService = cartService;
-        _guestCartProtector = dataProtectionProvider.CreateProtector("MarketMate.GuestCart.v1");
-        _environment = environment;
-        _trustedOrigins = (configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
-            .Select(origin => Uri.TryCreate(origin, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority) : string.Empty)
-            .Where(origin => !string.IsNullOrWhiteSpace(origin))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _guestCartIdentity = guestCartIdentity;
     }
 
     [HttpGet]
     public async Task<ActionResult<CartSummaryDto>> Get(CancellationToken cancellationToken)
     {
-        var customerId = GetAuthenticatedCustomerId() ?? GetGuestCustomerId();
+        var customerId = GetAuthenticatedCustomerId() ?? _guestCartIdentity.GetCustomerId(HttpContext);
         return customerId is null
             ? Ok(new CartSummaryDto(Guid.Empty, Array.Empty<CartItemDto>(), 0, "USD"))
             : Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
@@ -43,14 +33,14 @@ public class CartController : ControllerBase
     public async Task<ActionResult<CartSummaryDto>> AddItem([FromBody] CartItemRequest request, CancellationToken cancellationToken)
     {
         var customerId = GetAuthenticatedCustomerId();
-        if (customerId is null && !HasTrustedOrigin()) return Forbid();
+        if (customerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
         if (customerId is null)
         {
-            customerId = GetGuestCustomerId();
+            customerId = _guestCartIdentity.GetCustomerId(HttpContext);
             if (customerId is null)
             {
                 customerId = Guid.NewGuid();
-                SetGuestCartCookie(customerId.Value);
+                _guestCartIdentity.SetCookie(HttpContext, customerId.Value);
             }
         }
 
@@ -117,50 +107,12 @@ public class CartController : ControllerBase
         try
         {
             var cart = await _cartService.MergeCartAsync(customerId.Value, guestCustomerId.Value, cancellationToken);
-            Response.Cookies.Delete(GuestCartCookieName, new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = !_environment.IsDevelopment() || Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = "/api/v1/cart"
-            });
+            _guestCartIdentity.ClearCookie(HttpContext);
             return Ok(cart);
         }
         catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
     }
 
-    private bool HasTrustedOrigin()
-    {
-        var origin = Request.Headers.Origin.ToString();
-        return Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
-            _trustedOrigins.Contains(uri.GetLeftPart(UriPartial.Authority));
-    }
-
     private Guid? GetAuthenticatedCustomerId() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
-
-    private Guid? GetGuestCustomerId()
-    {
-        if (!Request.Cookies.TryGetValue(GuestCartCookieName, out var value) || string.IsNullOrWhiteSpace(value))
-            return null;
-        try
-        {
-            return Guid.TryParse(_guestCartProtector.Unprotect(value), out var id) && id != Guid.Empty ? id : null;
-        }
-        catch (CryptographicException) { return null; }
-    }
-
-    private void SetGuestCartCookie(Guid customerId)
-    {
-        Response.Cookies.Append(GuestCartCookieName, _guestCartProtector.Protect(customerId.ToString("D")), new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = !_environment.IsDevelopment() || Request.IsHttps,
-            SameSite = SameSiteMode.Lax,
-            IsEssential = true,
-            Path = "/api/v1/cart",
-            Expires = DateTimeOffset.UtcNow.Add(GuestCartLifetime),
-            MaxAge = GuestCartLifetime
-        });
-    }
 }
