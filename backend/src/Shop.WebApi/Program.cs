@@ -8,6 +8,7 @@ using Shop.WebApi.Authentication;
 using Shop.WebApi.HostedServices;
 using Microsoft.AspNetCore.Authentication;
 using Shop.WebApi.Middleware;
+using Shop.WebApi.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -159,6 +160,7 @@ builder.Services
     .AddAuthentication("Bearer")
     .AddScheme<AuthenticationSchemeOptions, DemoBearerAuthenticationHandler>("Bearer", _ => { });
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<GuestCartIdentity>();
 builder.Services.AddHealthChecks();
 
 builder.Services.AddInfrastructure(builder.Configuration);
