@@ -59,8 +59,8 @@ public class CartController : ControllerBase
     public async Task<ActionResult<CartSummaryDto>> UpdateItem(Guid itemId, [FromQuery] int quantity, CancellationToken cancellationToken)
     {
         var authenticatedCustomerId = GetAuthenticatedCustomerId();
-        if (authenticatedCustomerId is null && !HasTrustedOrigin()) return Forbid();
-        var ownerId = authenticatedCustomerId ?? GetGuestCustomerId();
+        if (authenticatedCustomerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var ownerId = authenticatedCustomerId ?? _guestCartIdentity.GetCustomerId(HttpContext);
         if (ownerId is null) return NotFound();
         try
         {
@@ -74,8 +74,8 @@ public class CartController : ControllerBase
     public async Task<ActionResult<CartSummaryDto>> RemoveItem(Guid itemId, CancellationToken cancellationToken)
     {
         var authenticatedCustomerId = GetAuthenticatedCustomerId();
-        if (authenticatedCustomerId is null && !HasTrustedOrigin()) return Forbid();
-        var ownerId = authenticatedCustomerId ?? GetGuestCustomerId();
+        if (authenticatedCustomerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var ownerId = authenticatedCustomerId ?? _guestCartIdentity.GetCustomerId(HttpContext);
         if (ownerId is null) return NotFound();
         try
         {
@@ -88,8 +88,8 @@ public class CartController : ControllerBase
     public async Task<ActionResult<CartSummaryDto>> Clear(CancellationToken cancellationToken)
     {
         var authenticatedCustomerId = GetAuthenticatedCustomerId();
-        if (authenticatedCustomerId is null && !HasTrustedOrigin()) return Forbid();
-        var customerId = authenticatedCustomerId ?? GetGuestCustomerId();
+        if (authenticatedCustomerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var customerId = authenticatedCustomerId ?? _guestCartIdentity.GetCustomerId(HttpContext);
         if (customerId is null) return Ok(new CartSummaryDto(Guid.Empty, Array.Empty<CartItemDto>(), 0, "USD"));
         await _cartService.ClearCartAsync(customerId.Value, cancellationToken);
         return Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
@@ -101,7 +101,7 @@ public class CartController : ControllerBase
     {
         var customerId = GetAuthenticatedCustomerId();
         if (customerId is null) return Unauthorized();
-        var guestCustomerId = GetGuestCustomerId();
+        var guestCustomerId = _guestCartIdentity.GetCustomerId(HttpContext);
         if (guestCustomerId is null) return Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
 
         try
