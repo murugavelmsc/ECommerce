@@ -11,7 +11,7 @@ namespace Shop.WebApi.Controllers;
 [Route("api/v1/[controller]")]
 public class CartController : ControllerBase
 {
-    private const string GuestCartCookieName = "__Host-marketmate-guest-cart";
+    private const string GuestCartCookieName = "marketmate-guest-cart";
     private static readonly TimeSpan GuestCartLifetime = TimeSpan.FromDays(30);
     private readonly ICartService _cartService;
     private readonly IDataProtector _guestCartProtector;
