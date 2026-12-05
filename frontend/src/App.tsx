@@ -2228,7 +2228,7 @@ function App() {
           productId: product.id,
           productVariantId: productVariantId || null,
           quantity: 1,
-          customerId: loggedInUser?.id ?? customerId,
+          customerId: activeCustomerId,
         }),
       });
       setCart(response);
