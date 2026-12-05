@@ -1,0 +1,30 @@
+@baseUrl = https://localhost:7247/api/v1
+@adminToken = replace-with-admin-bearer-token
+
+### Search audit history (Admin)
+GET {{baseUrl}}/admin/audit-logs?page=1&pageSize=25&action=PaymentRefundRequested&fromUtc=2026-10-01T00:00:00Z&toUtc=2026-10-21T00:00:00Z
+Authorization: Bearer {{adminToken}}
+
+### Export filtered audit history (Admin; capped at 10,000 rows)
+GET {{baseUrl}}/admin/audit-logs/export?fromUtc=2026-10-01T00:00:00Z&toUtc=2026-10-21T00:00:00Z
+Authorization: Bearer {{adminToken}}
+
+### Search security events (Admin)
+GET {{baseUrl}}/admin/security-events?page=1&pageSize=25&eventType=AuthenticationFailure
+Authorization: Bearer {{adminToken}}
+
+### Export security events (Admin; capped at 10,000 rows)
+GET {{baseUrl}}/admin/security-events/export?fromUtc=2026-10-01T00:00:00Z&toUtc=2026-10-21T00:00:00Z
+Authorization: Bearer {{adminToken}}
+
+### Inspect notification, outbox, and payment reconciliation health (Admin)
+GET {{baseUrl}}/admin/background-jobs/status
+Authorization: Bearer {{adminToken}}
+
+### Trigger payment reconciliation immediately (Admin)
+POST {{baseUrl}}/admin/payments/reconciliation
+Authorization: Bearer {{adminToken}}
+
+### Missing or reversed audit range returns 400
+GET {{baseUrl}}/admin/security-events?fromUtc=2026-10-21T00:00:00Z&toUtc=2026-10-01T00:00:00Z
+Authorization: Bearer {{adminToken}}

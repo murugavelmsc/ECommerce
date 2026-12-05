@@ -1,0 +1,76 @@
+@Shop.WebApi_HostAddress = http://localhost:5150
+@customerId = 00000000-0000-0000-0000-000000000001
+@orderId = 00000000-0000-0000-0000-000000000002
+@paymentId = 00000000-0000-0000-0000-000000000003
+@accessToken = replace-with-a-development-admin-or-customer-token
+
+### Create a Razorpay-payment order (requires configured Razorpay credentials)
+POST {{Shop.WebApi_HostAddress}}/api/v1/orders
+Content-Type: application/json
+Idempotency-Key: module9-payment-example-0001
+
+{
+  "customerId": "{{customerId}}",
+  "email": "customer@example.com",
+  "shippingAddress": "10 Main Street, Example City",
+  "paymentMethod": "online",
+  "countryCode": "IN",
+  "shippingOptionId": "00000000-0000-0000-0000-000000000004",
+  "termsAccepted": true
+}
+
+### Initiate or resume Razorpay hosted checkout for an existing order
+POST {{Shop.WebApi_HostAddress}}/api/v1/payments
+Content-Type: application/json
+
+{
+  "orderId": "{{orderId}}",
+  "customerId": "{{customerId}}"
+}
+
+### Read payment details (customer or Admin bearer token required)
+GET {{Shop.WebApi_HostAddress}}/api/v1/payments/{{paymentId}}
+Authorization: Bearer {{accessToken}}
+
+### Verify a Razorpay hosted-checkout callback
+# Use the exact values and signature returned by Razorpay; placeholders are not valid signatures.
+POST {{Shop.WebApi_HostAddress}}/api/v1/payments/razorpay/confirm
+Content-Type: application/json
+
+{
+  "razorpayPaymentLinkId": "plink-from-razorpay",
+  "razorpayPaymentLinkReferenceId": "payment-reference-from-razorpay",
+  "razorpayPaymentLinkStatus": "paid",
+  "razorpayPaymentId": "pay-from-razorpay",
+  "razorpaySignature": "signature-from-razorpay"
+}
+
+### Process a signed Razorpay webhook
+# The body and headers must be the original payload and signature from Razorpay.
+POST {{Shop.WebApi_HostAddress}}/api/v1/payments/webhooks/razorpay
+Content-Type: application/json
+X-Razorpay-Event-Id: event-id-from-razorpay
+X-Razorpay-Signature: signature-from-razorpay
+
+{
+  "event": "payment.captured",
+  "payload": {}
+}
+
+### List recent payments (Admin bearer token required)
+GET {{Shop.WebApi_HostAddress}}/api/v1/admin/payments
+Authorization: Bearer {{accessToken}}
+
+### Request a partial or full refund (Admin bearer token required)
+POST {{Shop.WebApi_HostAddress}}/api/v1/admin/payments/{{paymentId}}/refund
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "amount": 10.00,
+  "reason": "Customer-approved refund"
+}
+
+### Reconcile recent Razorpay payment links (Admin bearer token required)
+POST {{Shop.WebApi_HostAddress}}/api/v1/admin/payments/reconciliation
+Authorization: Bearer {{accessToken}}

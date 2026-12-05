@@ -1,0 +1,145 @@
+@baseUrl = https://localhost:7247/api/v1
+@customerToken = replace-with-customer-bearer-token
+@adminToken = replace-with-admin-bearer-token
+@supportToken = replace-with-support-bearer-token
+@orderId = 33333333-3333-3333-3333-333333333333
+@supportTicketId = 88888888-8888-8888-8888-888888888888
+@contentPageId = 99999999-9999-9999-9999-999999999999
+
+### Get a sales and operations report for inclusive UTC dates (Admin)
+GET {{baseUrl}}/admin/reports?from=2026-10-01&to=2026-10-20
+Authorization: Bearer {{adminToken}}
+
+### Export order rows as CSV (up to 10,000 rows)
+GET {{baseUrl}}/admin/reports/export?type=orders&from=2026-10-01&to=2026-10-20
+Authorization: Bearer {{adminToken}}
+
+### Export product sales as CSV
+GET {{baseUrl}}/admin/reports/export?type=products&from=2026-10-01&to=2026-10-20
+Authorization: Bearer {{adminToken}}
+
+### Export category sales as CSV
+GET {{baseUrl}}/admin/reports/export?type=categories&from=2026-10-01&to=2026-10-20
+Authorization: Bearer {{adminToken}}
+
+### List published content pages
+GET {{baseUrl}}/content/pages
+
+### Get one published page by slug
+GET {{baseUrl}}/content/pages/returns
+
+### List Admin content pages
+GET {{baseUrl}}/admin/content/pages
+Authorization: Bearer {{adminToken}}
+
+### Create a draft content page
+POST {{baseUrl}}/admin/content/pages
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "slug": "returns",
+  "title": "Returns and refunds",
+  "summary": "How to request a return.",
+  "blocks": [
+    { "type": "Text", "text": "Contact support within the eligible return window." },
+    { "type": "Image", "text": "Returns information", "imageUrl": "https://shop.example.com/media/returns.png" }
+  ],
+  "status": "Draft",
+  "scheduledAtUtc": null,
+  "changeReason": "Initial policy draft."
+}
+
+### Read a content page by ID
+GET {{baseUrl}}/admin/content/pages/{{contentPageId}}
+Authorization: Bearer {{adminToken}}
+
+### Read the version history of a page
+GET {{baseUrl}}/admin/content/pages/{{contentPageId}}/history
+Authorization: Bearer {{adminToken}}
+
+### Update or schedule a content page
+PUT {{baseUrl}}/admin/content/pages/{{contentPageId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "slug": "returns",
+  "title": "Returns and refunds",
+  "summary": "How to request a return.",
+  "blocks": [{ "type": "Text", "text": "Contact support within the eligible return window." }],
+  "status": "Scheduled",
+  "scheduledAtUtc": "2026-11-01T09:00:00Z",
+  "changeReason": "Schedule the approved policy update."
+}
+
+### Roll back a content page to version 1
+POST {{baseUrl}}/admin/content/pages/{{contentPageId}}/rollback/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "reason": "Restore the previous approved policy wording."
+}
+
+### Create a support ticket (Customer)
+POST {{baseUrl}}/support/tickets
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "orderId": "{{orderId}}",
+  "subject": "Delivery question",
+  "message": "Can you confirm the shipment status?"
+}
+
+### List the signed-in customer's support tickets
+GET {{baseUrl}}/support/tickets
+Authorization: Bearer {{customerToken}}
+
+### Get one of the signed-in customer's support tickets
+GET {{baseUrl}}/support/tickets/{{supportTicketId}}
+Authorization: Bearer {{customerToken}}
+
+### Add a customer-visible ticket message
+POST {{baseUrl}}/support/tickets/{{supportTicketId}}/messages
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "body": "I have added more details about my request."
+}
+
+### Search support tickets (Admin or Support)
+GET {{baseUrl}}/admin/support/tickets?query=SO-20261020&page=1&pageSize=25
+Authorization: Bearer {{supportToken}}
+
+### Get a support ticket and its order context
+GET {{baseUrl}}/admin/support/tickets/{{supportTicketId}}
+Authorization: Bearer {{supportToken}}
+
+### Search orders by order number or customer email
+GET {{baseUrl}}/admin/support/orders?query=customer%40example.com&page=1&pageSize=25
+Authorization: Bearer {{supportToken}}
+
+### Assign/update/escalate a ticket
+PATCH {{baseUrl}}/admin/support/tickets/{{supportTicketId}}
+Authorization: Bearer {{supportToken}}
+Content-Type: application/json
+
+{
+  "assignedToId": null,
+  "status": "InProgress",
+  "priority": "High",
+  "escalate": false
+}
+
+### Send a customer reply or create an internal note
+POST {{baseUrl}}/admin/support/tickets/{{supportTicketId}}/messages
+Authorization: Bearer {{supportToken}}
+Content-Type: application/json
+
+{
+  "body": "We are checking this shipment with the fulfillment team.",
+  "isInternal": false
+}

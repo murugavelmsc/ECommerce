@@ -1,0 +1,84 @@
+@baseUrl = http://localhost:5150
+@accessToken = replace-with-a-development-admin-or-customer-token
+@orderId = 00000000-0000-0000-0000-000000000002
+@shipmentId = 00000000-0000-0000-0000-000000000005
+@orderItemId = 00000000-0000-0000-0000-000000000006
+@carrierSignature = replace-with-hex-hmac-sha256-of-the-exact-body
+
+### List low-stock product and variant SKUs (Admin bearer token required)
+GET {{baseUrl}}/api/v1/admin/inventory/low-stock?threshold=5&limit=100
+Authorization: Bearer {{accessToken}}
+
+### Read the stock movement ledger (Admin bearer token required)
+GET {{baseUrl}}/api/v1/admin/inventory/movements?page=1&pageSize=50
+Authorization: Bearer {{accessToken}}
+
+### Adjust standalone product inventory (Admin bearer token required)
+POST {{baseUrl}}/api/v1/admin/inventory/adjustments
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "productId": "11111111-1111-1111-1111-111111111111",
+  "delta": 10,
+  "reason": "Cycle count correction"
+}
+
+### Adjust variant inventory (Admin bearer token required)
+POST {{baseUrl}}/api/v1/admin/products/11111111-1111-1111-1111-111111111111/variants/00000000-0000-0000-0000-000000000007/inventory
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "delta": 5,
+  "reason": "Replenished variant stock"
+}
+
+### Update shipment tracking and label details (Admin bearer token required)
+PATCH {{baseUrl}}/api/v1/admin/orders/{{orderId}}/shipments/{{shipmentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "status": "Processing",
+  "carrierName": "Example Carrier",
+  "trackingNumber": "TRACK-000001",
+  "trackingUrl": "https://carrier.example/track/TRACK-000001",
+  "labelUrl": "https://labels.example/shipment/TRACK-000001.pdf",
+  "estimatedDeliveryAtUtc": "2026-10-25T12:00:00Z",
+  "description": "Shipment prepared",
+  "location": null
+}
+
+### Read shipment allocations and status history (owner or Admin token required)
+GET {{baseUrl}}/api/v1/orders/{{orderId}}/shipments
+Authorization: Bearer {{accessToken}}
+
+### Split a processing shipment allocation (Admin bearer token required)
+POST {{baseUrl}}/api/v1/admin/orders/{{orderId}}/shipments/{{shipmentId}}/split
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "orderItemId": "{{orderItemId}}",
+      "quantity": 1
+    }
+  ]
+}
+
+### Process a carrier shipment webhook
+# Configure Shipping:Providers:demo:WebhookSecret and sign the exact raw JSON body.
+POST {{baseUrl}}/api/v1/shipping/webhooks/demo
+Content-Type: application/json
+X-Carrier-Signature: {{carrierSignature}}
+
+{
+  "eventId": "carrier-event-000001",
+  "trackingNumber": "tracking-number-from-admin",
+  "status": "in_transit",
+  "description": "Package is in transit",
+  "location": "Example City",
+  "occurredAtUtc": "2026-10-20T12:00:00Z"
+}
