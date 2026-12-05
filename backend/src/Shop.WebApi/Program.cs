@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Shop.Infrastructure;
 using Shop.Infrastructure.Persistence;
@@ -9,6 +10,21 @@ using Microsoft.AspNetCore.Authentication;
 using Shop.WebApi.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (!builder.Environment.IsDevelopment())
+{
+    var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
+    if (!Path.IsPathFullyQualified(dataProtectionKeysPath ?? string.Empty))
+    {
+        throw new InvalidOperationException(
+            "Production requires DataProtection:KeysPath to point to a durable, shared key-ring directory.");
+    }
+
+    Directory.CreateDirectory(dataProtectionKeysPath!);
+    builder.Services.AddDataProtection()
+        .SetApplicationName("MarketMate")
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath!));
+}
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 var databaseConnectionString = builder.Configuration.GetConnectionString("CommerceDb");
