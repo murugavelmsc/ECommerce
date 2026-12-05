@@ -108,18 +108,18 @@ public class OrdersController : ControllerBase
         }
     }
 
+    [Authorize]
     [HttpGet("orders")]
     public async Task<ActionResult<IReadOnlyList<OrderSummaryDto>>> GetOrders(
-        [FromQuery] Guid customerId,
         CancellationToken cancellationToken)
     {
-        customerId = GetAuthenticatedCustomerId() ?? customerId;
-        if (customerId == Guid.Empty)
+        var customerId = GetAuthenticatedCustomerId();
+        if (customerId is null)
         {
-            return BadRequest("Customer id is required for guest order history.");
+            return Unauthorized();
         }
 
-        var orders = await _checkoutService.GetOrdersAsync(customerId, cancellationToken);
+        var orders = await _checkoutService.GetOrdersAsync(customerId.Value, cancellationToken);
         return Ok(orders);
     }
 
