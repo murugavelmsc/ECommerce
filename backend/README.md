@@ -23,14 +23,20 @@ automatically. This is enabled only in Development through
 review migrations as a separate release step.
 
 Production startup requires `Cors:AllowedOrigins` to contain exact HTTPS
-storefront origins and refuses localhost or non-HTTPS origins. Production also
-refuses automatic migrations. Configure these through deployment settings, not
-checked-in secrets. Development-only sample Admin seeding is disabled outside
+storefront origins and refuses localhost or non-HTTPS origins. Credentialed
+requests are limited to those origins. Production also requires
+`DataProtection:KeysPath` to point to a durable shared directory for the
+protected guest-cart cookie key ring, and refuses automatic migrations. Mount
+persistent shared storage at that path for container deployments; all API
+replicas must use the same key ring. Configure these through deployment settings,
+not checked-in secrets. Development-only sample Admin seeding is disabled outside
 Development; there is no simulated payment-success path. Online payments
 require explicit Razorpay configuration. The API limits sign-in and
 registration requests and exposes `/health/live` and `/health/ready` probes.
 For Azure App Service/Container Apps settings, use indexed array keys such as
-`Cors__AllowedOrigins__0=https://shop.example.com`.
+`Cors__AllowedOrigins__0=https://shop.example.com` and set
+`DataProtection__KeysPath=/mnt/marketmate-data-protection` to a mounted, durable
+shared volume. Restrict access to the key-ring files and protect the volume at rest.
 Set `AllowedHosts` to the API hostname(s), and configure the SQL connection
 with `Encrypt=True;TrustServerCertificate=False`. Production also requires
 `Frontend:BaseUrl` to be the HTTPS storefront URL and SMTP settings
@@ -201,8 +207,11 @@ containing the hex HMAC-SHA256 of the exact raw request body, and a unique event
 ID. Events are deduplicated and transitions are validated. This is a generic
 webhook receiver; it does not create carrier accounts, labels, or live carrier
 integrations. Configure and test each carrier's payload/signature adapter
-before enabling it in production. Guest cart IDs are
-browser-generated identifiers and are not account authentication credentials.
+before enabling it in production. Guest cart ownership is established by a
+30-day, HttpOnly, SameSite=Lax protected cookie. The API ignores client-supplied
+guest customer IDs for cart operations and validates the request Origin against
+the configured storefront allowlist for anonymous cart mutations. Existing
+browser-only guest cart IDs are not accepted as ownership proof.
 Wishlist records are owned by the authenticated customer, with a unique
 customer/product constraint. Guest wishlists remain in browser storage and are
 merged at sign-in; products that are no longer published are reported as

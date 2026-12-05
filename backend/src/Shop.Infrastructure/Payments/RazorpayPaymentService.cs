@@ -377,6 +377,27 @@ public sealed class RazorpayPaymentService(
                     break;
                 }
 
+                var paidAmount = eventType == "payment.captured" && paymentEntity.HasValue
+                    ? GetDecimal(paymentEntity.Value, "amount")
+                    : paymentLinkEntity.HasValue
+                        ? GetDecimal(paymentLinkEntity.Value, "amount_paid")
+                        : null;
+                var paidCurrency = paymentEntity.HasValue
+                    ? GetString(paymentEntity.Value, "currency")
+                    : paymentLinkEntity.HasValue
+                        ? GetString(paymentLinkEntity.Value, "currency")
+                        : null;
+                if (paidAmount != ToMinorUnits(payment.Amount) ||
+                    !string.Equals(paidCurrency, payment.Currency, StringComparison.OrdinalIgnoreCase))
+                {
+                    payment.Status = "NeedsReview";
+                    payment.FailureDescription =
+                        "Razorpay success webhook amount or currency did not match the local payment attempt.";
+                    payment.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                    webhookEvent.ProcessingError = payment.FailureDescription;
+                    break;
+                }
+
                 await MarkCapturedAsync(payment, providerPaymentId, $"Verified webhook: {eventType}.", cancellationToken);
                 break;
 

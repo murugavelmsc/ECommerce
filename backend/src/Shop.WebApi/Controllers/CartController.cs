@@ -2,46 +2,52 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Shop.Application.Abstractions;
+using Shop.WebApi.Security;
 
 namespace Shop.WebApi.Controllers;
 
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/v1/[controller]")]
 public class CartController : ControllerBase
 {
     private readonly ICartService _cartService;
+    private readonly GuestCartIdentity _guestCartIdentity;
 
-    public CartController(ICartService cartService)
+    public CartController(ICartService cartService, GuestCartIdentity guestCartIdentity)
     {
         _cartService = cartService;
+        _guestCartIdentity = guestCartIdentity;
     }
 
     [HttpGet]
-    public async Task<ActionResult<CartSummaryDto>> Get([FromQuery] Guid customerId)
+    public async Task<ActionResult<CartSummaryDto>> Get(CancellationToken cancellationToken)
     {
-        customerId = GetAuthenticatedCustomerId() ?? customerId;
-        if (customerId == Guid.Empty)
-        {
-            return BadRequest("Customer id is required.");
-        }
-
-        var cart = await _cartService.GetCartAsync(customerId);
-        return Ok(cart);
+        var customerId = GetAuthenticatedCustomerId() ?? _guestCartIdentity.GetCustomerId(HttpContext);
+        return customerId is null
+            ? Ok(new CartSummaryDto(Guid.Empty, Array.Empty<CartItemDto>(), 0, "USD"))
+            : Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
     }
 
     [HttpPost("items")]
-    public async Task<ActionResult<CartSummaryDto>> AddItem([FromBody] CartItemRequest request)
+    public async Task<ActionResult<CartSummaryDto>> AddItem([FromBody] CartItemRequest request, CancellationToken cancellationToken)
     {
-        var authenticatedCustomerId = GetAuthenticatedCustomerId();
-        if (authenticatedCustomerId is not null)
+        var customerId = GetAuthenticatedCustomerId();
+        if (customerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        if (customerId is null)
         {
-            request = request with { CustomerId = authenticatedCustomerId.Value.ToString() };
+            customerId = _guestCartIdentity.GetCustomerId(HttpContext);
+            if (customerId is null)
+            {
+                customerId = Guid.NewGuid();
+                _guestCartIdentity.SetCookie(HttpContext, customerId.Value);
+            }
         }
 
         try
         {
-            var cart = await _cartService.AddItemAsync(request);
-            return Ok(cart);
+            request = request with { CustomerId = customerId.Value.ToString("D") };
+            return Ok(await _cartService.AddItemAsync(request, cancellationToken));
         }
         catch (InvalidOperationException exception)
         {
@@ -50,81 +56,63 @@ public class CartController : ControllerBase
     }
 
     [HttpPut("items/{itemId:guid}")]
-    public async Task<ActionResult<CartSummaryDto>> UpdateItem(Guid itemId, [FromQuery] int quantity)
+    public async Task<ActionResult<CartSummaryDto>> UpdateItem(Guid itemId, [FromQuery] int quantity, CancellationToken cancellationToken)
     {
+        var authenticatedCustomerId = GetAuthenticatedCustomerId();
+        if (authenticatedCustomerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var ownerId = authenticatedCustomerId ?? _guestCartIdentity.GetCustomerId(HttpContext);
+        if (ownerId is null) return NotFound();
         try
         {
-            var cart = await _cartService.UpdateItemAsync(itemId, quantity, GetAuthenticatedCustomerId());
-            return Ok(cart);
+            return Ok(await _cartService.UpdateItemAsync(itemId, quantity, ownerId, cancellationToken));
         }
-        catch (InvalidOperationException exception) when (exception.Message == "Cart item not found.")
-        {
-            return NotFound();
-        }
-        catch (InvalidOperationException exception)
-        {
-            return BadRequest(exception.Message);
-        }
+        catch (InvalidOperationException exception) when (exception.Message == "Cart item not found.") { return NotFound(); }
+        catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
     }
 
     [HttpDelete("items/{itemId:guid}")]
-    public async Task<ActionResult<CartSummaryDto>> RemoveItem(Guid itemId)
+    public async Task<ActionResult<CartSummaryDto>> RemoveItem(Guid itemId, CancellationToken cancellationToken)
     {
+        var authenticatedCustomerId = GetAuthenticatedCustomerId();
+        if (authenticatedCustomerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var ownerId = authenticatedCustomerId ?? _guestCartIdentity.GetCustomerId(HttpContext);
+        if (ownerId is null) return NotFound();
         try
         {
-            var cart = await _cartService.RemoveItemAsync(itemId, GetAuthenticatedCustomerId());
-            return Ok(cart);
+            return Ok(await _cartService.RemoveItemAsync(itemId, ownerId, cancellationToken));
         }
-        catch (InvalidOperationException)
-        {
-            return NotFound();
-        }
+        catch (InvalidOperationException) { return NotFound(); }
     }
 
     [HttpDelete]
-    public async Task<ActionResult> Clear([FromQuery] Guid customerId, CancellationToken cancellationToken)
+    public async Task<ActionResult<CartSummaryDto>> Clear(CancellationToken cancellationToken)
     {
-        customerId = GetAuthenticatedCustomerId() ?? customerId;
-        if (customerId == Guid.Empty)
-        {
-            return BadRequest("Customer id is required.");
-        }
-
-        await _cartService.ClearCartAsync(customerId, cancellationToken);
-        return NoContent();
+        var authenticatedCustomerId = GetAuthenticatedCustomerId();
+        if (authenticatedCustomerId is null && !_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var customerId = authenticatedCustomerId ?? _guestCartIdentity.GetCustomerId(HttpContext);
+        if (customerId is null) return Ok(new CartSummaryDto(Guid.Empty, Array.Empty<CartItemDto>(), 0, "USD"));
+        await _cartService.ClearCartAsync(customerId.Value, cancellationToken);
+        return Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
     }
 
     [Authorize]
     [HttpPost("merge")]
-    public async Task<ActionResult<CartSummaryDto>> Merge(
-        [FromBody] MergeCartRequest request,
-        CancellationToken cancellationToken)
+    public async Task<ActionResult<CartSummaryDto>> Merge(CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var customerId))
-        {
-            return Unauthorized();
-        }
-
-        if (request.GuestCustomerId == Guid.Empty)
-        {
-            return BadRequest("Guest cart customer id is required.");
-        }
+        var customerId = GetAuthenticatedCustomerId();
+        if (customerId is null) return Unauthorized();
+        var guestCustomerId = _guestCartIdentity.GetCustomerId(HttpContext);
+        if (guestCustomerId is null) return Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
 
         try
         {
-            var cart = await _cartService.MergeCartAsync(customerId, request.GuestCustomerId, cancellationToken);
+            var cart = await _cartService.MergeCartAsync(customerId.Value, guestCustomerId.Value, cancellationToken);
+            _guestCartIdentity.ClearCookie(HttpContext);
             return Ok(cart);
         }
-        catch (InvalidOperationException exception)
-        {
-            return BadRequest(exception.Message);
-        }
+        catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
     }
 
-    private Guid? GetAuthenticatedCustomerId()
-    {
-        return Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var customerId)
-            ? customerId
-            : null;
-    }
+    private Guid? GetAuthenticatedCustomerId() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 }

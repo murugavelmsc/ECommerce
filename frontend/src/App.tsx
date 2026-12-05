@@ -1217,7 +1217,6 @@ function App() {
         try {
           const mergedCart = await apiRequest<CartSummary>('/api/v1/cart/merge', {
             method: 'POST',
-            body: JSON.stringify({ guestCustomerId: customerId }),
           });
           setCart(mergedCart);
           setOrders(await apiRequest<OrderSummary[]>(`/api/v1/orders?customerId=${user.id}`));
@@ -1286,28 +1285,31 @@ function App() {
     }
   }, [inStockOnly, maximumPrice, minimumDiscount, minimumPrice, minimumRating, page, priceFilter, searchTerm, selectedBrand, selectedCategoryId, sortBy, wishlist]);
 
-  const activeCustomerId = loggedInUser?.id ?? customerId;
+  const activeCustomerId = loggedInUser?.id ?? (cart && cart.customerId !== '00000000-0000-0000-0000-000000000000' ? cart.customerId : customerId);
 
   const loadCart = useCallback(async () => {
     try {
-      const cartData = await apiRequest<CartSummary>(`/api/v1/cart?customerId=${activeCustomerId}`);
+      const cartData = await apiRequest<CartSummary>('/api/v1/cart');
       setCart(cartData);
     } catch {
-      setCart({ customerId: activeCustomerId, items: [], totalAmount: 0, currency: 'USD' });
+      setCart({ customerId, items: [], totalAmount: 0, currency: 'USD' });
     }
-  }, [activeCustomerId]);
+  }, [customerId]);
 
   const loadOrderHistory = useCallback(async () => {
+    if (!loggedInUser) {
+      setOrders([]);
+      setOrderHistoryError(null);
+      return;
+    }
     try {
-      const response = await apiRequest<OrderSummary[]>(
-        `/api/v1/orders?customerId=${activeCustomerId}`,
-      );
+      const response = await apiRequest<OrderSummary[]>('/api/v1/orders');
       setOrders(response);
       setOrderHistoryError(null);
     } catch (error) {
       setOrderHistoryError(error instanceof Error ? error.message : 'Unable to load order history.');
     }
-  }, [activeCustomerId]);
+  }, [loggedInUser?.id]);
 
   const loadReturnRequests = useCallback(async () => {
     if (loggedInUser?.role !== 'Customer') {
@@ -2226,7 +2228,7 @@ function App() {
           productId: product.id,
           productVariantId: productVariantId || null,
           quantity: 1,
-          customerId: loggedInUser?.id ?? customerId,
+          customerId: activeCustomerId,
         }),
       });
       setCart(response);
@@ -2379,7 +2381,7 @@ function App() {
 
   const clearCart = async () => {
     try {
-      const response = await apiRequest<CartSummary>(`/api/v1/cart?customerId=${encodeURIComponent(activeCustomerId)}`, {
+      const response = await apiRequest<CartSummary>('/api/v1/cart', {
         method: 'DELETE',
       });
       setCart(response);
@@ -2753,7 +2755,7 @@ function App() {
     setCheckoutMessage(null);
     try {
       const checkoutRequest = {
-        customerId: loggedInUser?.id ?? customerId,
+        customerId: activeCustomerId,
         email: deliveryForm.email,
         shippingAddress: [
           customerAddresses.find((address) => address.id === selectedAddressId)?.recipientName ?? deliveryForm.fullName,
@@ -2807,7 +2809,7 @@ function App() {
 
       sessionStorage.removeItem(attemptStorageKey);
       setOrders((current) => [response, ...current]);
-      setCart({ customerId, items: [], totalAmount: 0, currency: 'USD' });
+      setCart({ customerId: activeCustomerId, items: [], totalAmount: 0, currency: 'USD' });
       setPricingQuote(null);
       setCouponCode('');
       setTermsAccepted(false);
@@ -3132,7 +3134,7 @@ function App() {
       try {
         const mergedCart = await apiRequest<CartSummary>('/api/v1/cart/merge', {
           method: 'POST',
-          body: JSON.stringify({ guestCustomerId: customerId }),
+          
         });
         setCart(mergedCart);
         setOrders(await apiRequest<OrderSummary[]>(`/api/v1/orders?customerId=${response.user.id}`));
@@ -3352,7 +3354,7 @@ function App() {
               setShowAdmin(false);
               setAdminProducts([]);
               setAdminOrders([]);
-              void apiRequest<CartSummary>(`/api/v1/cart?customerId=${customerId}`)
+              void apiRequest<CartSummary>('/api/v1/cart')
                 .then(setCart)
                 .catch(() => setAuthMessage('Signed out, but the guest bag could not be reloaded.'));
               setAuthMessage('You have been signed out.');

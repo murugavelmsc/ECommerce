@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Shop.Infrastructure;
 using Shop.Infrastructure.Persistence;
@@ -7,8 +8,24 @@ using Shop.WebApi.Authentication;
 using Shop.WebApi.HostedServices;
 using Microsoft.AspNetCore.Authentication;
 using Shop.WebApi.Middleware;
+using Shop.WebApi.Security;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (!builder.Environment.IsDevelopment())
+{
+    var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
+    if (!Path.IsPathFullyQualified(dataProtectionKeysPath ?? string.Empty))
+    {
+        throw new InvalidOperationException(
+            "Production requires DataProtection:KeysPath to point to a durable, shared key-ring directory.");
+    }
+
+    Directory.CreateDirectory(dataProtectionKeysPath!);
+    builder.Services.AddDataProtection()
+        .SetApplicationName("MarketMate")
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath!));
+}
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 var databaseConnectionString = builder.Configuration.GetConnectionString("CommerceDb");
@@ -107,6 +124,7 @@ builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy =>
     {
         policy.WithOrigins(allowedOrigins)
+            .AllowCredentials()
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -142,6 +160,7 @@ builder.Services
     .AddAuthentication("Bearer")
     .AddScheme<AuthenticationSchemeOptions, DemoBearerAuthenticationHandler>("Bearer", _ => { });
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<GuestCartIdentity>();
 builder.Services.AddHealthChecks();
 
 builder.Services.AddInfrastructure(builder.Configuration);

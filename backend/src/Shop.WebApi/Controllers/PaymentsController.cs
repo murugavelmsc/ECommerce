@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Shop.Application.Abstractions;
 using Shop.Infrastructure.Payments;
+using Shop.WebApi.Security;
 
 namespace Shop.WebApi.Controllers;
 
@@ -15,7 +16,7 @@ public sealed record RazorpayCallbackRequest(
 
 [ApiController]
 [Route("api/v1")]
-public sealed class PaymentsController(IPaymentService paymentService) : ControllerBase
+public sealed class PaymentsController(IPaymentService paymentService, GuestCartIdentity guestCartIdentity) : ControllerBase
 {
     [HttpPost("payments")]
     public async Task<ActionResult<PaymentDto>> Initiate(
@@ -23,8 +24,9 @@ public sealed class PaymentsController(IPaymentService paymentService) : Control
         CancellationToken cancellationToken)
     {
         var authenticatedCustomerId = GetAuthenticatedCustomerId();
-        var customerId = authenticatedCustomerId ?? request.CustomerId;
-        if (customerId == Guid.Empty)
+        if (authenticatedCustomerId is null && !guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+        var customerId = authenticatedCustomerId ?? guestCartIdentity.GetCustomerId(HttpContext);
+        if (customerId is null || customerId == Guid.Empty)
         {
             return BadRequest("Customer id is required.");
         }
@@ -33,7 +35,7 @@ public sealed class PaymentsController(IPaymentService paymentService) : Control
         {
             var payment = await paymentService.InitiateAsync(
                 request.OrderId,
-                customerId,
+                customerId.Value,
                 cancellationToken);
             return Ok(payment);
         }

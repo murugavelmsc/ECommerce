@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Shop.Application.Abstractions;
+using Shop.WebApi.Security;
 
 namespace Shop.WebApi.Controllers;
 
@@ -13,15 +14,18 @@ public class OrdersController : ControllerBase
     private readonly ICheckoutService _checkoutService;
     private readonly IAuditLogService _auditLogService;
     private readonly IConfiguration _configuration;
+    private readonly GuestCartIdentity _guestCartIdentity;
 
     public OrdersController(
         ICheckoutService checkoutService,
         IAuditLogService auditLogService,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        GuestCartIdentity guestCartIdentity)
     {
         _checkoutService = checkoutService;
         _auditLogService = auditLogService;
         _configuration = configuration;
+        _guestCartIdentity = guestCartIdentity;
     }
 
     [HttpPost("orders")]
@@ -60,18 +64,26 @@ public class OrdersController : ControllerBase
         }
 
         var customerId = GetAuthenticatedCustomerId();
+        var isGuestCheckout = customerId is null;
+        if (customerId is null)
+        {
+            if (!_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+            customerId = _guestCartIdentity.GetCustomerId(HttpContext);
+            if (customerId is null) return Forbid();
+        }
+
         if (customerId.HasValue && User.IsInRole("Customer") && !request.AddressId.HasValue)
         {
             return BadRequest("Choose a saved delivery address before placing an account order.");
         }
-        if (!customerId.HasValue && string.IsNullOrWhiteSpace(request.CountryCode))
+        if (isGuestCheckout && string.IsNullOrWhiteSpace(request.CountryCode))
         {
             return BadRequest("Destination country code is required for guest checkout.");
         }
 
         var checkoutRequest = request with
         {
-            CustomerId = customerId ?? request.CustomerId,
+            CustomerId = customerId!.Value,
             PaymentProvider = paymentMethod == "CashOnDelivery" ? "Pay on delivery" : "Razorpay",
             PaymentMethod = paymentMethod,
             IdempotencyKey = idempotencyKey
@@ -85,7 +97,7 @@ public class OrdersController : ControllerBase
                 new AuditLogEntry(
                     customerId,
                     order.Email,
-                    customerId is null ? "Guest" : User.FindFirstValue(ClaimTypes.Role) ?? "Customer",
+                    isGuestCheckout ? "Guest" : User.FindFirstValue(ClaimTypes.Role) ?? "Customer",
                     "OrderPlaced",
                     "Order",
                     order.OrderId.ToString(),
@@ -94,7 +106,7 @@ public class OrdersController : ControllerBase
                 cancellationToken);
             }
 
-            return customerId is null
+            return isGuestCheckout
                 ? Ok(order)
                 : CreatedAtAction(nameof(GetOrder), new { id = order.OrderId }, order);
         }
