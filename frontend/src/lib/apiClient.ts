@@ -54,6 +54,7 @@ export async function apiRequest<T>(input: string, init?: RequestInit): Promise<
   const isFormData = init?.body instanceof FormData;
   const response = await fetch(`${apiBaseUrl}${input}`, {
     ...init,
+    credentials: 'include',
     headers: {
       ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -104,6 +105,7 @@ export async function apiDownload(input: string): Promise<Blob> {
 
   const token = localStorage.getItem(authTokenStorageKey);
   const response = await fetch(`${apiBaseUrl}${input}`, {
+    credentials: 'include',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
