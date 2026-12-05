@@ -1217,7 +1217,7 @@ function App() {
         try {
           const mergedCart = await apiRequest<CartSummary>('/api/v1/cart/merge', {
             method: 'POST',
-            body: JSON.stringify({ guestCustomerId: customerId }),
+            body: JSON.stringify({}),
           });
           setCart(mergedCart);
           setOrders(await apiRequest<OrderSummary[]>(`/api/v1/orders?customerId=${user.id}`));
@@ -1290,7 +1290,7 @@ function App() {
 
   const loadCart = useCallback(async () => {
     try {
-      const cartData = await apiRequest<CartSummary>(`/api/v1/cart?customerId=${activeCustomerId}`);
+      const cartData = await apiRequest<CartSummary>('/api/v1/cart');
       setCart(cartData);
     } catch {
       setCart({ customerId: activeCustomerId, items: [], totalAmount: 0, currency: 'USD' });
@@ -2379,7 +2379,7 @@ function App() {
 
   const clearCart = async () => {
     try {
-      const response = await apiRequest<CartSummary>(`/api/v1/cart?customerId=${encodeURIComponent(activeCustomerId)}`, {
+      const response = await apiRequest<CartSummary>('/api/v1/cart', {
         method: 'DELETE',
       });
       setCart(response);
