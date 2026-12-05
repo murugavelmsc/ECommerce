@@ -1293,21 +1293,24 @@ function App() {
       const cartData = await apiRequest<CartSummary>('/api/v1/cart');
       setCart(cartData);
     } catch {
-      setCart({ customerId: activeCustomerId, items: [], totalAmount: 0, currency: 'USD' });
+      setCart({ customerId, items: [], totalAmount: 0, currency: 'USD' });
     }
-  }, [activeCustomerId]);
+  }, [customerId]);
 
   const loadOrderHistory = useCallback(async () => {
+    if (!loggedInUser) {
+      setOrders([]);
+      setOrderHistoryError(null);
+      return;
+    }
     try {
-      const response = await apiRequest<OrderSummary[]>(
-        `/api/v1/orders?customerId=${activeCustomerId}`,
-      );
+      const response = await apiRequest<OrderSummary[]>('/api/v1/orders');
       setOrders(response);
       setOrderHistoryError(null);
     } catch (error) {
       setOrderHistoryError(error instanceof Error ? error.message : 'Unable to load order history.');
     }
-  }, [activeCustomerId]);
+  }, [loggedInUser?.id]);
 
   const loadReturnRequests = useCallback(async () => {
     if (loggedInUser?.role !== 'Customer') {
