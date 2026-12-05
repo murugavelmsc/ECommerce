@@ -2807,7 +2807,7 @@ function App() {
 
       sessionStorage.removeItem(attemptStorageKey);
       setOrders((current) => [response, ...current]);
-      setCart({ customerId, items: [], totalAmount: 0, currency: 'USD' });
+      setCart({ customerId: activeCustomerId, items: [], totalAmount: 0, currency: 'USD' });
       setPricingQuote(null);
       setCouponCode('');
       setTermsAccepted(false);
@@ -3132,7 +3132,7 @@ function App() {
       try {
         const mergedCart = await apiRequest<CartSummary>('/api/v1/cart/merge', {
           method: 'POST',
-          body: JSON.stringify({ guestCustomerId: customerId }),
+          body: JSON.stringify({}),
         });
         setCart(mergedCart);
         setOrders(await apiRequest<OrderSummary[]>(`/api/v1/orders?customerId=${response.user.id}`));
@@ -3352,7 +3352,7 @@ function App() {
               setShowAdmin(false);
               setAdminProducts([]);
               setAdminOrders([]);
-              void apiRequest<CartSummary>(`/api/v1/cart?customerId=${customerId}`)
+              void apiRequest<CartSummary>('/api/v1/cart')
                 .then(setCart)
                 .catch(() => setAuthMessage('Signed out, but the guest bag could not be reloaded.'));
               setAuthMessage('You have been signed out.');
