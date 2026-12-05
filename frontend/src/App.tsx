@@ -2755,7 +2755,7 @@ function App() {
     setCheckoutMessage(null);
     try {
       const checkoutRequest = {
-        customerId: loggedInUser?.id ?? customerId,
+        customerId: activeCustomerId,
         email: deliveryForm.email,
         shippingAddress: [
           customerAddresses.find((address) => address.id === selectedAddressId)?.recipientName ?? deliveryForm.fullName,
