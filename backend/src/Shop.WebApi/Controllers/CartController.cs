@@ -16,12 +16,17 @@ public class CartController : ControllerBase
     private readonly ICartService _cartService;
     private readonly IDataProtector _guestCartProtector;
     private readonly IWebHostEnvironment _environment;
+    private readonly HashSet<string> _trustedOrigins;
 
-    public CartController(ICartService cartService, IDataProtectionProvider dataProtectionProvider, IWebHostEnvironment environment)
+    public CartController(ICartService cartService, IDataProtectionProvider dataProtectionProvider, IWebHostEnvironment environment, IConfiguration configuration)
     {
         _cartService = cartService;
         _guestCartProtector = dataProtectionProvider.CreateProtector("MarketMate.GuestCart.v1");
         _environment = environment;
+        _trustedOrigins = (configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+            .Select(origin => Uri.TryCreate(origin, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority) : string.Empty)
+            .Where(origin => !string.IsNullOrWhiteSpace(origin))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     [HttpGet]
@@ -37,6 +42,7 @@ public class CartController : ControllerBase
     public async Task<ActionResult<CartSummaryDto>> AddItem([FromBody] CartItemRequest request, CancellationToken cancellationToken)
     {
         var customerId = GetAuthenticatedCustomerId();
+        if (customerId is null && !HasTrustedOrigin()) return Forbid();
         if (customerId is null)
         {
             customerId = GetGuestCustomerId();
@@ -61,7 +67,9 @@ public class CartController : ControllerBase
     [HttpPut("items/{itemId:guid}")]
     public async Task<ActionResult<CartSummaryDto>> UpdateItem(Guid itemId, [FromQuery] int quantity, CancellationToken cancellationToken)
     {
-        var ownerId = GetAuthenticatedCustomerId() ?? GetGuestCustomerId();
+        var authenticatedCustomerId = GetAuthenticatedCustomerId();
+        if (authenticatedCustomerId is null && !HasTrustedOrigin()) return Forbid();
+        var ownerId = authenticatedCustomerId ?? GetGuestCustomerId();
         if (ownerId is null) return NotFound();
         try
         {
@@ -86,7 +94,9 @@ public class CartController : ControllerBase
     [HttpDelete]
     public async Task<ActionResult<CartSummaryDto>> Clear(CancellationToken cancellationToken)
     {
-        var customerId = GetAuthenticatedCustomerId() ?? GetGuestCustomerId();
+        var authenticatedCustomerId = GetAuthenticatedCustomerId();
+        if (authenticatedCustomerId is null && !HasTrustedOrigin()) return Forbid();
+        var customerId = authenticatedCustomerId ?? GetGuestCustomerId();
         if (customerId is null) return Ok(new CartSummaryDto(Guid.Empty, Array.Empty<CartItemDto>(), 0, "USD"));
         await _cartService.ClearCartAsync(customerId.Value, cancellationToken);
         return Ok(await _cartService.GetCartAsync(customerId.Value, cancellationToken));
@@ -114,6 +124,13 @@ public class CartController : ControllerBase
             return Ok(cart);
         }
         catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
+    }
+
+    private bool HasTrustedOrigin()
+    {
+        var origin = Request.Headers.Origin.ToString();
+        return Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+            _trustedOrigins.Contains(uri.GetLeftPart(UriPartial.Authority));
     }
 
     private Guid? GetAuthenticatedCustomerId() =>
