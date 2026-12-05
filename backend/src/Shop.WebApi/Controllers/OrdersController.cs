@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Shop.Application.Abstractions;
+using Shop.WebApi.Security;
 
 namespace Shop.WebApi.Controllers;
 
@@ -13,15 +14,18 @@ public class OrdersController : ControllerBase
     private readonly ICheckoutService _checkoutService;
     private readonly IAuditLogService _auditLogService;
     private readonly IConfiguration _configuration;
+    private readonly GuestCartIdentity _guestCartIdentity;
 
     public OrdersController(
         ICheckoutService checkoutService,
         IAuditLogService auditLogService,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        GuestCartIdentity guestCartIdentity)
     {
         _checkoutService = checkoutService;
         _auditLogService = auditLogService;
         _configuration = configuration;
+        _guestCartIdentity = guestCartIdentity;
     }
 
     [HttpPost("orders")]
@@ -60,6 +64,13 @@ public class OrdersController : ControllerBase
         }
 
         var customerId = GetAuthenticatedCustomerId();
+        if (customerId is null)
+        {
+            if (!_guestCartIdentity.HasTrustedOrigin(HttpContext)) return Forbid();
+            customerId = _guestCartIdentity.GetCustomerId(HttpContext);
+            if (customerId is null) return Forbid();
+        }
+
         if (customerId.HasValue && User.IsInRole("Customer") && !request.AddressId.HasValue)
         {
             return BadRequest("Choose a saved delivery address before placing an account order.");
