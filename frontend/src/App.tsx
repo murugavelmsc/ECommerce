@@ -1286,7 +1286,7 @@ function App() {
     }
   }, [inStockOnly, maximumPrice, minimumDiscount, minimumPrice, minimumRating, page, priceFilter, searchTerm, selectedBrand, selectedCategoryId, sortBy, wishlist]);
 
-  const activeCustomerId = loggedInUser?.id ?? customerId;
+  const activeCustomerId = loggedInUser?.id ?? (cart && cart.customerId !== '00000000-0000-0000-0000-000000000000' ? cart.customerId : customerId);
 
   const loadCart = useCallback(async () => {
     try {
