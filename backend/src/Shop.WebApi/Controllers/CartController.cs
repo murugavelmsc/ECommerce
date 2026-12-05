@@ -8,6 +8,7 @@ using Shop.Application.Abstractions;
 namespace Shop.WebApi.Controllers;
 
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/v1/[controller]")]
 public class CartController : ControllerBase
 {
@@ -82,7 +83,9 @@ public class CartController : ControllerBase
     [HttpDelete("items/{itemId:guid}")]
     public async Task<ActionResult<CartSummaryDto>> RemoveItem(Guid itemId, CancellationToken cancellationToken)
     {
-        var ownerId = GetAuthenticatedCustomerId() ?? GetGuestCustomerId();
+        var authenticatedCustomerId = GetAuthenticatedCustomerId();
+        if (authenticatedCustomerId is null && !HasTrustedOrigin()) return Forbid();
+        var ownerId = authenticatedCustomerId ?? GetGuestCustomerId();
         if (ownerId is null) return NotFound();
         try
         {
