@@ -1217,7 +1217,6 @@ function App() {
         try {
           const mergedCart = await apiRequest<CartSummary>('/api/v1/cart/merge', {
             method: 'POST',
-            body: JSON.stringify({}),
           });
           setCart(mergedCart);
           setOrders(await apiRequest<OrderSummary[]>(`/api/v1/orders?customerId=${user.id}`));
