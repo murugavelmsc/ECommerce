@@ -1,5 +1,17 @@
 # Backend database setup
 
+## Build and test
+
+From the `backend` directory, build the full solution and run its unit tests:
+
+```powershell
+dotnet build Shop.slnx
+dotnet test Shop.slnx
+```
+
+The solution includes focused tests for domain calculations and the catalog
+application query handler. These tests do not require a running SQL Server.
+
 The API uses SQL Server with Entity Framework Core. The initial migration creates
 the catalog, categories, customer accounts, authentication tokens, carts, and
 orders. Categories and sample products are seeded by the migration; the demo
