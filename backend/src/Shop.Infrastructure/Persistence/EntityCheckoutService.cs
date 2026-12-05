@@ -1362,20 +1362,41 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
         IReadOnlyCollection<OrderItem> items,
         CancellationToken cancellationToken)
     {
-        foreach (var group in items.GroupBy(item => new { item.ProductId, item.ProductVariantId }))
+        var reservations = await dbContext.StockReservations
+            .Where(reservation => reservation.OrderId == orderId)
+            .ToListAsync(cancellationToken);
+        var reservationsByItem = reservations.ToDictionary(reservation => reservation.OrderItemId);
+        if (items.Any(item =>
+                !reservationsByItem.TryGetValue(item.Id, out var reservation) ||
+                reservation.Quantity != item.Quantity ||
+                reservation.ProductId != item.ProductId ||
+                reservation.ProductVariantId != item.ProductVariantId))
         {
-            var quantity = group.Sum(item => item.Quantity);
+            throw new InvalidOperationException(
+                "Stock reservations do not match the order items. Inventory was not changed.");
+        }
+
+        var activeReservations = reservations
+            .Where(reservation => reservation.Status is "Reserved" or "Committed")
+            .ToList();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var group in activeReservations.GroupBy(reservation =>
+                     new { reservation.ProductId, reservation.ProductVariantId }))
+        {
+            var quantity = group.Sum(reservation => reservation.Quantity);
             if (group.Key.ProductVariantId.HasValue)
             {
                 var variantUpdated = await dbContext.ProductVariants
-                    .Where(variant => variant.Id == group.Key.ProductVariantId.Value)
+                    .Where(variant => variant.Id == group.Key.ProductVariantId.Value &&
+                                      variant.StockQuantity <= int.MaxValue - quantity)
                     .ExecuteUpdateAsync(
                         update => update.SetProperty(
                             variant => variant.StockQuantity,
                             variant => variant.StockQuantity + quantity),
                         cancellationToken);
                 var productUpdated = await dbContext.Products
-                    .Where(product => product.Id == group.Key.ProductId)
+                    .Where(product => product.Id == group.Key.ProductId &&
+                                      product.StockQuantity <= int.MaxValue - quantity)
                     .ExecuteUpdateAsync(
                         update => update.SetProperty(
                             product => product.StockQuantity,
@@ -1389,7 +1410,8 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
             else
             {
                 var productUpdated = await dbContext.Products
-                    .Where(product => product.Id == group.Key.ProductId)
+                    .Where(product => product.Id == group.Key.ProductId &&
+                                      product.StockQuantity <= int.MaxValue - quantity)
                     .ExecuteUpdateAsync(
                         update => update.SetProperty(
                             product => product.StockQuantity,
@@ -1410,18 +1432,14 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
                 Type = "ReservationReleased",
                 Reason = "Inventory restored after order cancellation.",
                 ReferenceId = orderId,
-                CreatedAtUtc = DateTimeOffset.UtcNow
+                CreatedAtUtc = now
             });
         }
 
-        var reservations = await dbContext.StockReservations
-            .Where(reservation => reservation.OrderId == orderId &&
-                                  (reservation.Status == "Reserved" || reservation.Status == "Committed"))
-            .ToListAsync(cancellationToken);
-        foreach (var reservation in reservations)
+        foreach (var reservation in activeReservations)
         {
             reservation.Status = "Released";
-            reservation.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            reservation.UpdatedAtUtc = now;
         }
     }
 
