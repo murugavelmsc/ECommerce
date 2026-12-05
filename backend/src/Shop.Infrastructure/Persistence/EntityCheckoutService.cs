@@ -1362,27 +1362,25 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
         IReadOnlyCollection<OrderItem> items,
         CancellationToken cancellationToken)
     {
-        var expectedQuantities = items
-            .GroupBy(item => new { item.ProductId, item.ProductVariantId })
-            .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
         var reservations = await dbContext.StockReservations
-            .Where(reservation => reservation.OrderId == orderId &&
-                                  (reservation.Status == "Reserved" || reservation.Status == "Committed"))
+            .Where(reservation => reservation.OrderId == orderId)
             .ToListAsync(cancellationToken);
-
-        var reservedQuantities = reservations
-            .GroupBy(reservation => new { reservation.ProductId, reservation.ProductVariantId })
-            .ToDictionary(group => group.Key, group => group.Sum(reservation => reservation.Quantity));
-        if (expectedQuantities.Count != reservedQuantities.Count ||
-            expectedQuantities.Any(entry =>
-                !reservedQuantities.TryGetValue(entry.Key, out var reserved) || reserved != entry.Value))
+        var reservationsByItem = reservations.ToDictionary(reservation => reservation.OrderItemId);
+        if (items.Any(item =>
+                !reservationsByItem.TryGetValue(item.Id, out var reservation) ||
+                reservation.Quantity != item.Quantity ||
+                reservation.ProductId != item.ProductId ||
+                reservation.ProductVariantId != item.ProductVariantId))
         {
             throw new InvalidOperationException(
-                "Active stock reservations do not match the quantities eligible for cancellation. Inventory was not changed.");
+                "Stock reservations do not match the order items. Inventory was not changed.");
         }
 
+        var activeReservations = reservations
+            .Where(reservation => reservation.Status is "Reserved" or "Committed")
+            .ToList();
         var now = DateTimeOffset.UtcNow;
-        foreach (var group in reservations.GroupBy(reservation =>
+        foreach (var group in activeReservations.GroupBy(reservation =>
                      new { reservation.ProductId, reservation.ProductVariantId }))
         {
             var quantity = group.Sum(reservation => reservation.Quantity);
@@ -1438,7 +1436,7 @@ public sealed class EntityCheckoutService(CommerceDbContext dbContext, ICartServ
             });
         }
 
-        foreach (var reservation in reservations)
+        foreach (var reservation in activeReservations)
         {
             reservation.Status = "Released";
             reservation.UpdatedAtUtc = now;
